@@ -1,0 +1,148 @@
+' ============================================================
+' YFA Client Data Import Macro — V9 Final
+' Alt+F11 → right-click VBAProject → Insert Module → Paste
+' Run: Alt+F8 → ImportYFAData → Run
+' ============================================================
+
+Sub ImportYFAData()
+    Dim stagingPath As String
+    Dim ws As Worksheet
+    Dim wsAV As Worksheet
+    Dim fileNum As Integer
+    Dim line As String
+    Dim fields() As String
+    Dim holdingRow As Integer
+    Dim r As Integer
+
+    stagingPath = ThisWorkbook.Path & "\yfa_staging.csv"
+
+    If Dir(stagingPath) = "" Then
+        MsgBox "Staging file not found: " & stagingPath & Chr(13) & _
+               "Please send data from the YFA Client Manager first.", _
+               vbExclamation, "YFA Import"
+        Exit Sub
+    End If
+
+    Set ws   = ThisWorkbook.Sheets("ClientHoldings")
+    Set wsAV = ThisWorkbook.Sheets("AnnualVolatility")
+
+    ' Clear data columns only — never touch formula columns
+    For r = 11 To 40
+        ws.Cells(r, 1).Value = ""    ' A  Holding Name
+        ws.Cells(r, 2).Value = ""    ' B  Symbol
+        ws.Cells(r, 3).Value = ""    ' C  Shares
+        ws.Cells(r, 11).Value = ""   ' K  Asset Class
+    Next r
+
+    holdingRow = 11
+    fileNum = FreeFile
+
+    Open stagingPath For Input As #fileNum
+    Do While Not EOF(fileNum)
+        Line Input #fileNum, line
+        fields = Split(line, ",")
+
+        If UBound(fields) >= 2 Then
+
+            ' Client info — V9 layout (title in row 1, data starts row 2)
+            If fields(0) = "CLIENT_INFO" Then
+                Select Case fields(1)
+                    Case "client_name":      ws.Range("B2").Value = fields(2)
+                    Case "age":              ws.Range("B3").Value = fields(2)
+                    Case "risk_score":       ws.Range("B4").Value = fields(2)
+                    Case "risk_profile":     ws.Range("B6").Value = fields(2)
+                    Case "sample_portfolio": ws.Range("B7").Value = fields(2)
+                    Case "mv_mode":          ws.Range("B8").Value = fields(2)
+                    Case "dep_3mo":
+                        If IsNumeric(fields(2)) Then ws.Range("E3").Value = CDbl(fields(2))
+                    Case "dep_1yr":
+                        If IsNumeric(fields(2)) Then ws.Range("E4").Value = CDbl(fields(2))
+                    Case "wdraw_3mo":
+                        If IsNumeric(fields(2)) Then ws.Range("E6").Value = CDbl(fields(2))
+                    Case "wdraw_1yr":
+                        If IsNumeric(fields(2)) Then ws.Range("E7").Value = CDbl(fields(2))
+                End Select
+
+            ' Holdings
+            ElseIf fields(0) = "HOLDING" And fields(1) <> "name" Then
+                If holdingRow <= 40 And fields(2) <> "" Then
+                    ws.Cells(holdingRow, 1).Value = fields(1)        ' A Name
+                    ws.Cells(holdingRow, 2).Value = fields(2)        ' B Symbol
+                    If fields(3) <> "" Then
+                        ws.Cells(holdingRow, 3).Value = CDbl(fields(3)) ' C Shares
+                    End If
+                    If fields(5) <> "" And ws.Range("B8").Value = "Manual Market Value" Then
+                        ws.Cells(holdingRow, 6).Value = CDbl(fields(5)) ' F Market Value
+                    End If
+
+                    ' Normalize asset class names to short versions
+                    Dim ac As String
+                    ac = fields(6)
+                    Select Case ac
+                        Case "Developed International":         ac = "Developed Intl"
+                        Case "Emerging Market International":   ac = "Emerging Market"
+                        Case "US Corporate Bonds":              ac = "US Corp Bonds"
+                        Case "Government Bonds":                ac = "Gov't Bonds"
+                        Case "US Equity":                       ac = "Large Cap Stocks"
+                    End Select
+                    ws.Cells(holdingRow, 11).Value = ac              ' K Asset Class
+
+                    ' F = Market Value formula
+                    ws.Cells(holdingRow, 6).Formula = _
+                        "=IF(AND($B$8=""Shares x Price"",ISNUMBER(C" & holdingRow & _
+                        "),ISNUMBER(D" & holdingRow & ")),C" & holdingRow & _
+                        "*D" & holdingRow & ",0)"
+
+                    ' H = Weighted Return formula
+                    ws.Cells(holdingRow, 8).Formula = _
+                        "=IFERROR(IF(AND(ISNUMBER(E" & holdingRow & _
+                        "),ISNUMBER(G" & holdingRow & ")),E" & holdingRow & _
+                        "*G" & holdingRow & ",0),0)"
+
+                    holdingRow = holdingRow + 1
+                End If
+            End If
+        End If
+    Loop
+    Close #fileNum
+
+    ' Force YCharts to refresh
+    Application.CalculateFull
+
+    ' Update AnnualVolatility row 38 — shift quarters and write new weighted avg
+    Dim qCols(7) As Integer
+    qCols(0) = 7  ' G most recent
+    qCols(1) = 10 ' J
+    qCols(2) = 13 ' M
+    qCols(3) = 16 ' P
+    qCols(4) = 19 ' S
+    qCols(5) = 22 ' V
+    qCols(6) = 25 ' Y
+    qCols(7) = 28 ' AB oldest
+
+    Dim q As Integer
+    For q = 7 To 1 Step -1
+        wsAV.Cells(38, qCols(q)).Value = wsAV.Cells(38, qCols(q - 1)).Value
+    Next q
+
+    Dim wtdReturn As Double
+    Dim totalWeight As Double
+    wtdReturn = 0: totalWeight = 0
+    For r = 11 To 40
+        If IsNumeric(ws.Cells(r, 5).Value) And IsNumeric(ws.Cells(r, 7).Value) Then
+            Dim wt As Double
+            Dim ret As Double
+            wt = CDbl(ws.Cells(r, 5).Value)
+            ret = CDbl(ws.Cells(r, 7).Value)
+            If wt > 0 Then
+                wtdReturn = wtdReturn + (wt * ret)
+                totalWeight = totalWeight + wt
+            End If
+        End If
+    Next r
+    If totalWeight > 0 Then wsAV.Cells(38, 7).Value = wtdReturn
+
+    MsgBox "Import complete! " & (holdingRow - 11) & " holdings loaded." & Chr(13) & _
+           "Deposits, asset classes and AnnualVolatility updated." & Chr(13) & _
+           "YCharts refreshing...", vbInformation, "YFA Import"
+End Sub

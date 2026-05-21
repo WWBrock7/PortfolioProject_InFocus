@@ -1,0 +1,80 @@
+' ============================================================
+' YFA Client Data Import Macro
+' Paste this into Excel VBA Editor (Alt+F11)
+' Then run it after the Python GUI sends data
+' ============================================================
+
+Sub ImportYFAData()
+    Dim stagingPath As String
+    Dim wb As Workbook
+    Dim ws As Worksheet
+    Dim fileNum As Integer
+    Dim line As String
+    Dim fields() As String
+    Dim holdingRow As Integer
+    
+    ' Find staging file next to this workbook
+    stagingPath = ThisWorkbook.Path & "\yfa_staging.csv"
+    
+    If Dir(stagingPath) = "" Then
+        MsgBox "Staging file not found: " & stagingPath & Chr(13) & _
+               "Please send data from the YFA Client Manager first.", _
+               vbExclamation, "YFA Import"
+        Exit Sub
+    End If
+    
+    Set ws = ThisWorkbook.Sheets("ClientHoldings")
+    
+    ' Clear existing holdings data only (cols A,B,C,F,K = 1,2,3,6,11)
+    Dim r As Integer
+    For r = 11 To 46
+        ws.Cells(r, 1).Value = ""   ' A Name
+        ws.Cells(r, 2).Value = ""   ' B Symbol
+        ws.Cells(r, 3).Value = ""   ' C Shares
+        ws.Cells(r, 6).Value = ""   ' F Market Value
+        ws.Cells(r, 11).Value = ""  ' K Asset Class
+    Next r
+    
+    holdingRow = 11
+    fileNum = FreeFile
+    
+    Open stagingPath For Input As #fileNum
+    Do While Not EOF(fileNum)
+        Line Input #fileNum, line
+        fields = Split(line, ",")
+        
+        If UBound(fields) >= 2 Then
+            If fields(0) = "CLIENT_INFO" Then
+                Select Case fields(1)
+                    Case "client_name":     ws.Range("B1").Value = fields(2)
+                    Case "age":             ws.Range("B2").Value = fields(2)
+                    Case "risk_score":      ws.Range("B3").Value = fields(2)
+                    Case "risk_profile":    ws.Range("B5").Value = fields(2)
+                    Case "sample_portfolio": ws.Range("B6").Value = fields(2)
+                    Case "mv_mode":         ws.Range("B8").Value = fields(2)
+                End Select
+                
+            ElseIf fields(0) = "HOLDING" And fields(1) <> "name" Then
+                If holdingRow <= 46 And fields(2) <> "" Then
+                    ws.Cells(holdingRow, 1).Value = fields(1)   ' Name
+                    ws.Cells(holdingRow, 2).Value = fields(2)   ' Symbol
+                    If fields(3) <> "" Then
+                        ws.Cells(holdingRow, 3).Value = CDbl(fields(3)) ' Shares
+                    End If
+                    If fields(5) <> "" And ws.Range("B8").Value = "Manual Market Value" Then
+                        ws.Cells(holdingRow, 6).Value = CDbl(fields(5)) ' Market Value
+                    End If
+                    ws.Cells(holdingRow, 11).Value = fields(6)  ' Asset Class
+                    holdingRow = holdingRow + 1
+                End If
+            End If
+        End If
+    Loop
+    Close #fileNum
+    
+    ' Force YCharts to refresh
+    Application.CalculateFull
+    
+    MsgBox "Data imported successfully! " & (holdingRow - 11) & " holdings loaded." & Chr(13) & _
+           "YCharts is refreshing...", vbInformation, "YFA Import Complete"
+End Sub

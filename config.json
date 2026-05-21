@@ -1,0 +1,6 @@
+{
+  "workbook_path": "C:\\Users\\WendellBrock\\OneDrive - Yield Financial Advisors\\Documents\\PortfolioProject2\\yfa_master_V9.xlsm",
+  "db_path": "C:\\Users\\WendellBrock\\OneDrive - Yield Financial Advisors\\Documents\\PortfolioProject2\\yfa_clients.db",
+  "report_script": "C:\\Users\\WendellBrock\\OneDrive - Yield Financial Advisors\\Documents\\PortfolioProject2\\portfolio_report.py",
+  "max_holdings": 30
+}
